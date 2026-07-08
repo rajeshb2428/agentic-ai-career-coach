@@ -12,5 +12,17 @@ public class AgentState
 
     public List<string> JobSuggestions { get; set; } = new();
 
+    public string Experience { get; set; }
+
     public string LastTool { get; set; }
+
+    // Workflow flags
+
+    public bool SkillGapCompleted { get; set; }
+
+    public bool StudyPlanCompleted { get; set; }
+
+    public bool ResumeCompleted { get; set; }
+
+    public bool JobSearchCompleted { get; set; }
 }

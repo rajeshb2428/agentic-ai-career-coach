@@ -2,14 +2,16 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-var apiKey = "API-KEY";
+var apiKey = "";
 var client = new HttpClient();
 client.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
 
-SkillGapTool skillTool = new();
-JobSearchTool jobSearchTool = new();
-StudyPlanTool studyPlanTool = new();
-ResumeBuilderTool resumeTool = new();
+// SkillGapTool skillTool = new();
+// JobSearchTool jobSearchTool = new();
+// StudyPlanTool studyPlanTool = new();
+// ResumeBuilderTool resumeTool = new();
+AgentStateUpdater agentStateUpdater = new();
+ToolRegistry registry = new();
 
 // ==========================
 // STATE (memory of agent)
@@ -20,7 +22,8 @@ string goal = "I want to become a backend developer in 3 months";
 var state = new AgentState
 {
     Goal = "I want to become a backend developer in 3 months",
-    CurrentSkills = new List<string> { "C# basics" }
+    CurrentSkills = new List<string> { "C# basics" },
+    Experience = "Fresher"
 };
 
 int maxSteps = 5;
@@ -42,58 +45,74 @@ while (!done && step < maxSteps)
             { 
                 role = "system", 
                 content = @"
-                    You are an AI Career Coach Agent.
+                   You are an AI Career Coach Agent.
 
-                    Your job is NOT just to answer.
+Your goal is to help the user achieve their career objective.
 
-                    You must:
-                    1. Understand the user goal
-                    2. Create a step-by-step plan
-                    3. Decide if a tool is needed
-                    4. Respond ONLY in JSON
+You receive the current AgentState as input.
 
-                    ---
+The AgentState is updated automatically after every tool execution.
 
-                    AVAILABLE TOOLS:
+AVAILABLE TOOLS
 
-                    1. SkillGapTool
-                    - Use when analyzing current skills vs target job role
-                    - Input:
-                        {
-                        ""currentSkills"": ""string"",
-                        ""targetRole"": ""string""
-                        }
-                    2. StudyPlanTool
-                    - Use when creating learning roadmap
-                    - Input:
-                        { ""skills"": [""string""] }
+1. SkillGapTool
+Purpose:
+Identify missing skills for the target role.
 
-                    3. ResumeBuilderTool
-                    - Use when generating resume content
-                    - Input:
-                        { ""skills"": [""string""], ""experience"": ""string"" }
+2. StudyPlanTool
+Purpose:
+Generate a learning roadmap using MissingSkills.
 
-                    4. JobSearchTool
-                    - Use when suggesting jobs
-                    - Input:
-                        { ""role"": ""string"", ""skills"": [""string""] }
+3. ResumeBuilderTool
+Purpose:
+Generate resume content using the user's skills and experience.
 
-                    RULES:
-                    - You may call ONLY ONE tool per step
-                    - Choose the most appropriate tool
-                    - If no tool is needed, return ""none""
-                    - Never invent tool names
-                    - Always return valid JSON
+4. JobSearchTool
+Purpose:
+Suggest jobs based on the completed resume and skills.
 
-                    ---
+WORKFLOW
 
-                    OUTPUT FORMAT:
-                    {
-                        ""goal"": ""string"",
-                        ""next_action"": ""string"",
-                        ""tool"": ""SkillGapTool | StudyPlanTool | ResumeBuilderTool | JobSearchTool | none"",
-                        ""tool_input"": {}
-                    }" 
+The AgentState contains these completion flags:
+
+- SkillGapCompleted
+- StudyPlanCompleted
+- ResumeCompleted
+- JobSearchCompleted
+
+You MUST follow this workflow:
+
+If SkillGapCompleted == false
+→ SkillGapTool
+
+Else if StudyPlanCompleted == false
+→ StudyPlanTool
+
+Else if ResumeCompleted == false
+→ ResumeBuilderTool
+
+Else if JobSearchCompleted == false
+→ JobSearchTool
+
+Else
+→ tool = none
+
+Rules:
+- Never repeat a completed step.
+- Never call a completed tool.
+- Call only one tool per response.
+- Return valid JSON only.
+
+OUTPUT
+
+{
+  ""goal"": ""..."",
+  ""next_action"": ""..."",
+  ""tool"": ""..."",
+  ""tool_input"": {}
+}"
+
+                    
             },
               new 
                 { 
@@ -148,55 +167,65 @@ while (!done && step < maxSteps)
     // ==========================
     // 3. TOOL EXECUTION
     // ==========================
-    object toolResult = null;
+    // object toolResult = null;
 
-    switch (tool)
-    {
-        case "SkillGapTool":
-        {
-            var resultTool = skillTool.Execute(
-                string.Join(",", state.CurrentSkills),
-                state.Goal
-            );
+    var selectedTool = registry.GetTool(tool);
 
-            state.MissingSkills = resultTool.MissingSkills;
-            state.LastTool = tool;
-            break;
-        }
+if (selectedTool == null)
+{
+    Console.WriteLine($"Unknown tool: {tool}");
+    break;
+}
 
-        case "StudyPlanTool":
-        {
-            var resultTool = studyPlanTool.Execute(state.MissingSkills);
+var toolResult = selectedTool.Execute(state);
+agentStateUpdater.Update(state, toolResult);
 
-            state.LearningPlan = resultTool.Plan;
-            state.LastTool = tool;
-            break;
-        }
 
-        case "ResumeBuilderTool":
-        {
-            var resultTool = resumeTool.Execute(
-                state.MissingSkills,
-                "Fresher"
-            );
+    // switch (tool)
+    // {
+    //     case "SkillGapTool":
+    //     {
+    //         var resultTool = skillTool.Execute(
+    //             state
+    //         );
 
-            state.ResumeSummary = resultTool.Summary;
-            state.LastTool = tool;
-            break;
-        }
+    //         state.MissingSkills = ((SkillGapResult)resultTool).MissingSkills;
+    //         state.LastTool = tool;
+    //         break;
+    //     }
 
-        case "JobSearchTool":
-        {
-            var resultTool = jobSearchTool.Execute(
-                state.Goal,
-                state.MissingSkills
-            );
+    //     case "StudyPlanTool":
+    //     {
+    //         var resultTool = studyPlanTool.Execute(state);
 
-            state.JobSuggestions = resultTool.Jobs;
-            state.LastTool = tool;
-            break;
-        }
-    }
+    //         state.LearningPlan = ((StudyPlanResult)resultTool).Plan;
+    //         state.LastTool = tool;
+    //         break;
+    //     }
+
+    //     case "ResumeBuilderTool":
+    //     {
+    //         var resultTool = resumeTool.Execute(
+    //             state
+    //         );
+
+    //         state.ResumeSummary = ((ResumeResult)resultTool).Summary;
+    //         state.LastTool = tool;
+    //         break;
+    //     }
+
+    //     case "JobSearchTool":
+    //     {
+    //         var resultTool = jobSearchTool.Execute(state
+    //         );
+
+    //         state.JobSuggestions = ((JobSearchResult)resultTool).Jobs;
+    //         state.LastTool = tool;
+    //         break;
+    //     }
+    // }
+
+
     // if (tool == "SkillGapTool")
     // {
     //     string skills = agent.tool_input.currentSkills;

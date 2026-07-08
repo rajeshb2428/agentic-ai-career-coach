@@ -3,9 +3,11 @@ public class JobSearchResult
     public List<string> Jobs { get; set; }
 }
 
-public class JobSearchTool
+public class JobSearchTool : ITool
 {
-    public JobSearchResult Execute(string role, List<string> skills)
+    public string Name => "JobSearchTool";
+
+    public object Execute(AgentState state)
     {
         return new JobSearchResult
         {
